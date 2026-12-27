@@ -73,7 +73,7 @@ class PageFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
         children: [
           Row(children: [
             SquareButton(

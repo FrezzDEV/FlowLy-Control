@@ -49,7 +49,7 @@ class _ServersScreenState extends State<ServersScreen> {
             const Pill('В работе'),
             const SizedBox(height: 4),
             Row(children: [
-              SizedBox(width: 115, child: FittedBox(fit: BoxFit.scaleDown, child: Text('99,9%', style: ts(29, weight: 800)))),
+              SizedBox(width: 115, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('99,9%', style: ts(29, weight: 800)))),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Доступность за 30 дней', style: ts(12, color: C.muted)),
