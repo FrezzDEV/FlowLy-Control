@@ -1,0 +1,56 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Шрифт Manrope (OFL)
+        run: curl -fsSL -o assets/fonts/Manrope.ttf 'https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf'
+      - name: Android-проект
+        run: |
+          flutter create --platforms=android --org dev.frezz --project-name flowly_admin .
+          sed -i 's/android:label="[^"]*"/android:label="FlowLy Admin"/' android/app/src/main/AndroidManifest.xml
+      - name: Анализ и тесты
+        shell: bash
+        run: |
+          set -o pipefail
+          report() {
+            # Ошибки видны прямо в аннотациях запуска.
+            msg=$(tail -c 3500 log.txt | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=$1::$msg"
+            exit 1
+          }
+          flutter pub get 2>&1 | tee log.txt || report pub
+          flutter analyze 2>&1 | tee log.txt || report analyze
+          flutter test 2>&1 | tee log.txt || report test
+          flutter test --update-goldens test/screenshots.dart 2>&1 | tee log.txt || report screenshots
+          flutter build apk --release 2>&1 | tee log.txt || report build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flowly-admin-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Сохранить снимки экранов
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          git add docs/screenshots
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Обновить снимки экранов [skip ci]'
+          git push
