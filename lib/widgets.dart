@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'format.dart';
 import 'icons.dart';
+import 'store.dart';
 import 'theme.dart';
 
 class AppCard extends StatelessWidget {
@@ -50,29 +52,48 @@ class SquareButton extends StatelessWidget {
       );
 }
 
+/// То, что нужно шапке и содержимому любого экрана.
+class Frame {
+  const Frame({required this.store, required this.onBell, required this.onSettings, required this.unread});
+
+  final AppStore store;
+  final VoidCallback onBell;
+  final VoidCallback onSettings;
+  final bool unread;
+}
+
 /// Общий каркас экрана: шапка, заголовок, разделитель и содержимое.
 class PageFrame extends StatelessWidget {
   const PageFrame({
     super.key,
+    required this.frame,
     required this.title,
     required this.subtitle,
     required this.children,
-    required this.onBell,
-    this.unread = true,
     this.onBack,
     this.period,
   });
 
+  final Frame frame;
   final String title;
   final String subtitle;
   final List<Widget> children;
-  final VoidCallback onBell;
-  final bool unread;
   final VoidCallback? onBack;
   final Widget? period;
 
   @override
-  Widget build(BuildContext context) => ListView(
+  Widget build(BuildContext context) {
+    final store = frame.store;
+    final status = store.loading
+        ? 'Обновление…'
+        : store.updatedAt == null
+            ? 'Не подключено'
+            : 'Обновлено ${hm(store.updatedAt)}';
+    final errors = [store.renderError, store.adminError].nonNulls.toList();
+    return RefreshIndicator(
+      onRefresh: store.refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
         children: [
           Row(children: [
@@ -87,12 +108,14 @@ class PageFrame extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('FlowLy Admin', style: ts(16, weight: 700)),
-                Text('Демо-данные', style: ts(10, color: C.faint, weight: 600)),
+                Text(status, style: ts(10, color: C.faint, weight: 600)),
               ]),
             ),
+            SquareButton(label: 'Подключение', onTap: frame.onSettings, child: const AppIcon(Ico.sliders, color: C.text)),
+            const SizedBox(width: 8),
             Stack(children: [
-              SquareButton(label: 'Уведомления', onTap: onBell, child: const AppIcon(Ico.bell, color: C.text)),
-              if (unread)
+              SquareButton(label: 'Уведомления', onTap: frame.onBell, child: const AppIcon(Ico.bell, color: C.text)),
+              if (frame.unread)
                 const Positioned(top: 5, right: 9, child: CircleAvatar(radius: 3, backgroundColor: C.orange)),
             ]),
           ]),
@@ -107,9 +130,33 @@ class PageFrame extends StatelessWidget {
             if (period != null) Padding(padding: const EdgeInsets.only(left: 8), child: period),
           ]),
           const Padding(padding: EdgeInsets.only(top: 11, bottom: 14), child: Divider(height: 1, color: C.border)),
+          if (!store.configured)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 11),
+              child: AppCard(
+                onTap: frame.onSettings,
+                child: Text('Нажмите, чтобы подключить Render и сервер FlowLy', style: ts(13, color: C.orange, weight: 700)),
+              ),
+            ),
+          for (final e in errors)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 11),
+              child: AppCard(child: Text(e, style: ts(12, color: C.orange, weight: 700))),
+            ),
           ...children,
         ],
-      );
+      ),
+    );
+  }
+}
+
+class Empty extends StatelessWidget {
+  const Empty(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => AppCard(child: Text(text, style: ts(12, color: C.muted)));
 }
 
 class PeriodPicker extends StatelessWidget {

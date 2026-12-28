@@ -1,16 +1,25 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
+import '../api.dart';
 import '../charts.dart';
-import '../data.dart';
+import '../format.dart';
 import '../icons.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-class OverviewScreen extends StatefulWidget {
-  const OverviewScreen({super.key, required this.onBell, required this.unread, required this.onInfrastructure});
+/// Сетка графика с «круглым» верхом.
+List<int> ticksFor(Iterable<int> values) {
+  final top = values.fold(1, max);
+  final step = max(1, (top / 3).ceil());
+  return [0, step, step * 2, step * 3];
+}
 
-  final VoidCallback onBell;
-  final bool unread;
+class OverviewScreen extends StatefulWidget {
+  const OverviewScreen({super.key, required this.frame, required this.onInfrastructure});
+
+  final Frame frame;
   final VoidCallback onInfrastructure;
 
   @override
@@ -18,17 +27,48 @@ class OverviewScreen extends StatefulWidget {
 }
 
 class _OverviewScreenState extends State<OverviewScreen> {
-  String _period = '7 дней';
+  int _days = 7;
+
+  Widget _chart(Stats stats) {
+    final days = stats.days.sublist(max(0, stats.days.length - _days));
+    final ticks = ticksFor(days.map((d) => d.active));
+    final labels = _days == 7 ? days : [for (var i = 0; i < days.length; i += 7) days[i]];
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const SizedBox(height: 8),
+        LineChart(
+          values: [for (final d in days) d.active.toDouble()],
+          min: 0,
+          max: ticks.last.toDouble(),
+          ticks: ticks,
+        ),
+        const SizedBox(height: 3),
+        Padding(
+          padding: const EdgeInsets.only(left: 20),
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            for (final d in labels) Text(d.label, style: ts(10, color: C.faint)),
+          ]),
+        ),
+        const SizedBox(height: 11),
+        Text('Активные пользователи / сутки (UTC)', style: ts(11, color: C.muted)),
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final series = audience[_period]!;
+    final store = widget.frame.store;
+    final s = store.stats;
+    final ping = store.pings.firstOrNull;
     return PageFrame(
+      frame: widget.frame,
       title: 'Обзор',
       subtitle: 'Пульс проекта · сегодня',
-      onBell: widget.onBell,
-      unread: widget.unread,
-      period: PeriodPicker(value: _period, options: audience.keys.toList(), onChanged: (v) => setState(() => _period = v)),
+      period: PeriodPicker(
+        value: '$_days дней',
+        options: const ['7 дней', '30 дней'],
+        onChanged: (v) => setState(() => _days = int.parse(v.split(' ').first)),
+      ),
       children: [
         AppCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -38,11 +78,18 @@ class _OverviewScreenState extends State<OverviewScreen> {
               AppIcon(Ico.headphones, size: 24, color: C.green),
             ]),
             Row(children: [
-              SizedBox(width: 112, child: Text('96', style: ts(46, weight: 800))),
+              SizedBox(
+                width: 112,
+                child: FittedBox(
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.scaleDown,
+                  child: Text(number(s?['online']), style: ts(46, weight: 800)),
+                ),
+              ),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('67 слушают музыку', style: ts(15, weight: 700)),
-                  Text('29 не слушают', style: ts(12, color: C.muted)),
+                  Text('События за 5 минут', style: ts(14, weight: 700)),
+                  Text('Комнат сейчас: ${number(s?['rooms_active'])}', style: ts(12, color: C.muted)),
                 ]),
               ),
             ]),
@@ -50,44 +97,30 @@ class _OverviewScreenState extends State<OverviewScreen> {
           ]),
         ),
         const SizedBox(height: 11),
-        const CardPair(
-          StatCard('Всего аккаунтов', '1 284', '+31 сегодня', noteColor: C.green),
-          StatCard('Активны сегодня', '386', '+8% к вчера', noteColor: C.green),
+        CardPair(
+          StatCard('Всего аккаунтов', number(s?['accounts']), s == null ? '' : '+${s['accounts_today']} сегодня',
+              noteColor: C.green),
+          StatCard('Активны сегодня', number(s?['active_today']), s == null ? '' : 'вчера ${s['active_yesterday']}'),
         ),
         const SizedBox(height: 10),
-        const CardPair(
-          StatCard('Прослушиваний', '5 702', 'сегодня'),
-          StatCard('Среднее время', '38 мин', '+6 мин к вчера', noteColor: C.green),
+        CardPair(
+          StatCard('Прослушиваний', number(s?['plays_today']), 'сегодня'),
+          StatCard('Среднее время', s == null ? '—' : '${s['avg_listen_minutes']} мин', 'на слушателя'),
         ),
-        SectionHeader('Динамика аудитории', trailing: _period),
-        AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const SizedBox(height: 8),
-            LineChart(values: series.values, min: 100, max: 400, ticks: const [100, 200, 300, 400]),
-            const SizedBox(height: 3),
-            Padding(
-              padding: const EdgeInsets.only(left: 20),
-              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                for (final l in series.labels) Text(l, style: ts(10, color: C.faint)),
-              ]),
-            ),
-            const SizedBox(height: 11),
-            Row(children: [
-              const CircleAvatar(radius: 4, backgroundColor: C.green),
-              const SizedBox(width: 7),
-              Text('Активные пользователи / сутки', style: ts(11, color: C.muted)),
-            ]),
-          ]),
-        ),
+        SectionHeader('Динамика аудитории', trailing: '$_days дней'),
+        if (s == null) const Empty('Нет данных о пользователях. Подключите админ-API сервера.') else _chart(s),
         const SectionHeader('Инфраструктура'),
         AppCard(
           onTap: widget.onInfrastructure,
           padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
           child: ListRow(
             leading: const AppIcon(Ico.server, size: 22, color: C.green),
-            title: 'API v2 + База данных',
-            subtitle: '134 мс · ошибок 0,8%',
-            trailing: Text('Работает', style: ts(12, color: C.green, weight: 700)),
+            title: store.service?.name ?? store.base?.host ?? 'Сервер не выбран',
+            subtitle: ping == null ? 'Ещё не проверялся' : '${ping.ms} мс · ${hm(ping.at)}',
+            trailing: Text(
+              ping == null ? '—' : (ping.ok ? 'Работает' : 'Сбой'),
+              style: ts(12, color: ping?.ok ?? false ? C.green : C.orange, weight: 700),
+            ),
           ),
         ),
       ],

@@ -1,8 +1,10 @@
-// Снимки экранов: flutter test --update-goldens test/screenshots.dart
+// Снимки экранов на тестовых ответах: flutter test --update-goldens test/screenshots.dart
 import 'package:flowly_admin/main.dart';
 import 'package:flowly_admin/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'fake.dart';
 
 void main() {
   testWidgets('screenshots', (tester) async {
@@ -11,7 +13,7 @@ void main() {
     tester.view.physicalSize = const Size(832, 1848);
     tester.view.padding = const FakeViewPadding(top: 88);
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const FlowLyAdminApp());
+    await tester.pumpWidget(FlowLyAdminApp(store: fakeStore()));
 
     Future<void> shot(String name) async {
       await tester.pumpAndSettle();

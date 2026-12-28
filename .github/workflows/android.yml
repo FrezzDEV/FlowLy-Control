@@ -28,6 +28,8 @@ jobs:
         run: |
           flutter create --platforms=android --org dev.frezz --project-name flowly_admin .
           sed -i 's/android:label="[^"]*"/android:label="FlowLy Admin"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application android:allowBackup="false"|' android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
       - name: Анализ и тесты
         shell: bash
         run: |

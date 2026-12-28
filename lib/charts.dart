@@ -22,7 +22,7 @@ class BarChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final top = values.reduce((a, b) => a > b ? a : b);
+    final top = values.fold(1, (a, b) => a > b ? a : b);
     return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
       for (var i = 0; i < values.length; i++)
         Expanded(
@@ -38,7 +38,7 @@ class BarChart extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 9),
-            Text(labels[i], maxLines: 1, style: ts(10, color: C.faint)),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(labels[i], maxLines: 1, style: ts(10, color: C.faint))),
           ]),
         ),
     ]);
@@ -77,7 +77,7 @@ class _LinePainter extends CustomPainter {
     final right = size.width - pad;
     final bottom = size.height - pad;
     double y(double v) => bottom - (v - min) / (max - min) * (bottom - pad);
-    double x(int i) => left + (right - left) * i / (values.length - 1);
+    double x(int i) => values.length < 2 ? right : left + (right - left) * i / (values.length - 1);
 
     final grid = Paint()
       ..color = C.track

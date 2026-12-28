@@ -1,76 +1,90 @@
-import 'package:flowly_admin/data.dart';
+import 'package:flowly_admin/api.dart';
 import 'package:flowly_admin/main.dart';
 import 'package:flowly_admin/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'fake.dart';
 
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     await loadAppFont();
   });
+  setUp(requested.clear);
 
-  Future<void> start(WidgetTester tester, Size size) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = size;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const FlowLyAdminApp());
-    await tester.pumpAndSettle();
-  }
+  test('цифры берутся из Render и сервера', () async {
+    final store = fakeStore();
+    await store.init();
+    expect(store.stats!['accounts'], 42);
+    expect(store.service!.name, 'flowly-api');
+    expect(store.serverErrors, 1);
+    expect(store.pings.single.ok, isTrue);
+    expect(store.incidents.map((i) => i.title), contains('503 GET /api/v1/track/:id/stream'));
+    store.dispose();
+  });
 
-  Future<void> tab(WidgetTester tester, int i) async {
-    await tester.tap(find.byKey(Key('tab$i')));
-    await tester.pumpAndSettle();
-  }
+  test('поисковые фразы из журнала не сохраняются', () {
+    final r = RequestLog.parse({'message': 'x "GET /api/v1/search?q=secret HTTP/1.1" 200 OK'})!;
+    expect(r.path, '/api/v1/search');
+  });
 
-  Future<void> scrollToEnd(WidgetTester tester) async {
-    await tester.drag(find.byType(ListView).hitTestable().first, const Offset(0, -2000));
-    await tester.pumpAndSettle();
-  }
+  test('токен администратора не уходит в Render и на /health', () async {
+    final store = fakeStore();
+    await store.init();
+    for (final r in requested) {
+      final auth = r.headers['Authorization'];
+      if (r.url.host == 'api.render.com') expect(auth, 'Bearer rnd_test');
+      if (r.url.path == '/health') expect(auth, isNull);
+      if (r.url.path.startsWith('/api/v2/admin')) expect(auth, 'Bearer secret-token');
+    }
+    store.dispose();
+  });
+
+  test('без админ-эндпоинтов нет выдуманных цифр', () async {
+    final store = fakeStore(adminStatus: 404);
+    await store.init();
+    expect(store.stats, isNull);
+    expect(store.adminError, 'На этом сервере ещё нет админ-эндпоинтов');
+    store.dispose();
+  });
+
+  test('по http токен не отправляется', () async {
+    final store = fakeStore(vault: {'admin_token': 't', 'server_url': 'http://flowly.example'});
+    await store.init();
+    expect(requested.where((r) => r.url.path.startsWith('/api/')), isEmpty);
+    expect(store.adminError, contains('https'));
+    store.dispose();
+  });
 
   for (final size in const [Size(416, 924), Size(360, 640)]) {
-    testWidgets('все экраны без переполнений, $size', (tester) async {
-      await start(tester, size);
-      for (var i = 0; i < 5; i++) {
-        await tab(tester, i);
-        await scrollToEnd(tester);
-        expect(tester.takeException(), isNull, reason: 'вкладка $i');
-      }
-      await tab(tester, 2);
-      await tester.drag(find.byType(ListView).hitTestable().first, const Offset(0, 2000));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('keepAliveEntry')));
-      await tester.pumpAndSettle();
-      expect(find.text('Render Keep Alive'), findsOneWidget);
-      await scrollToEnd(tester);
-      expect(tester.takeException(), isNull, reason: 'Keep Alive');
-    });
-  }
+    for (final vault in [connected, <String, String>{}]) {
+      testWidgets('все экраны без переполнений, $size, ключей: ${vault.length}', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(FlowLyAdminApp(store: fakeStore(vault: vault)));
+        await tester.pumpAndSettle();
+        Future<void> scroll() async {
+          await tester.drag(find.byType(ListView).hitTestable().first, const Offset(0, -3000));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
 
-  testWidgets('поиск по аккаунтам', (tester) async {
-    await start(tester, const Size(416, 924));
-    await tab(tester, 1);
-    await tester.scrollUntilVisible(find.byType(TextField), 200, scrollable: find.byType(Scrollable).hitTestable().first);
-    await tester.enterText(find.byType(TextField), '0178');
-    await tester.pumpAndSettle();
-    expect(find.text('demo_0178'), findsOneWidget);
-    expect(find.text('demo_0421'), findsNothing);
-  });
-
-  test('Keep Alive пишет проверку по истечении интервала', () {
-    final model = KeepAliveModel();
-    final before = model.checks.length;
-    for (var i = 0; i < 300; i++) {
-      model.tick();
+        for (var i = 0; i < 5; i++) {
+          await tester.tap(find.byKey(Key('tab$i')));
+          await tester.pumpAndSettle();
+          await scroll();
+        }
+        await tester.tap(find.byKey(const Key('tab2')));
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(ListView).hitTestable().first, const Offset(0, 3000));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('keepAliveEntry')));
+        await tester.pumpAndSettle();
+        expect(find.text('Render Keep Alive'), findsOneWidget);
+        await scroll();
+      });
     }
-    expect(model.checks.length, before + 1);
-    expect(model.remaining, 600);
-    expect(clock(model.checks.first.at), '00:12:48');
-  });
-
-  test('суммы в отчёте сходятся с макетом', () {
-    expect(expenses.fold(0, (s, e) => s + e.$2), 120);
-    expect(donationsByWeek.fold(0, (s, v) => s + v), 86);
-    expect(financeCsv(), contains('Расходы,База данных,40'));
-  });
+  }
 }
